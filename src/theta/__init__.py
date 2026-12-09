@@ -8,6 +8,11 @@ from .pipeline_weight_space import (
     EncodedModel,
     WeightSpacePipeline,
 )
+from .refinement import (
+    calibrate_layer_rms,
+    clamp_bn_running_var,
+    refine_latents,
+)
 
 AutoConfig.register(ThetaConfig.model_type, ThetaConfig)
 AutoModel.register(ThetaConfig, ThetaModel)
@@ -19,4 +24,7 @@ __all__ = [
     "ThetaConfig",
     "ThetaModel",
     "WeightSpacePipeline",
+    "calibrate_layer_rms",
+    "clamp_bn_running_var",
+    "refine_latents",
 ]
