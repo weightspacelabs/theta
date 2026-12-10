@@ -4,6 +4,7 @@ from typing import TypedDict
 
 import pytest
 import torch
+from huggingface_hub.utils import EntryNotFoundError, LocalEntryNotFoundError
 from torch import nn
 from transformers import AutoConfig, AutoModel
 
@@ -186,10 +187,6 @@ def test_model_hub_load_requests_root_config(monkeypatch) -> None:
 def test_hub_load(tmp_path, monkeypatch) -> None:
     source = pipeline()
     source.save_pretrained(tmp_path)
-    monkeypatch.setattr(
-        "theta.pipeline_weight_space.PIPELINE_CONFIG",
-        {name: source.config[name] for name in PIPELINE_CONFIG},
-    )
 
     def download(repo_id, filename, **kwargs):
         assert repo_id == "weightspacelabs/test"
@@ -224,11 +221,8 @@ def test_hub_load(tmp_path, monkeypatch) -> None:
 
 def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:
     source = pipeline()
+    source.register_to_config(amp_dtype="float16")
     source.save_pretrained(tmp_path)
-    monkeypatch.setattr(
-        "theta.pipeline_weight_space.PIPELINE_CONFIG",
-        {name: source.config[name] for name in PIPELINE_CONFIG},
-    )
 
     def unexpected_download(*args, **kwargs):
         raise AssertionError("local loading must not download files")
@@ -238,6 +232,8 @@ def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:
     )
     loaded = WeightSpacePipeline.from_pretrained(tmp_path)
     assert not loaded.model.training
+    for name in (*PIPELINE_CONFIG, "use_amp", "amp_dtype"):
+        assert loaded.config[name] == source.config[name]
 
     input_model, signals = model_and_signals(3)
     expected = source.decode(
@@ -252,6 +248,56 @@ def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:
     ).state_dict
     for key in expected:
         torch.testing.assert_close(expected[key], actual[key])
+
+
+def test_pipeline_load_overrides_saved_config(tmp_path) -> None:
+    source = pipeline()
+    source.register_to_config(use_amp=True, amp_dtype="float16")
+    source.save_pretrained(tmp_path)
+
+    restored = WeightSpacePipeline.from_pretrained(tmp_path)
+    assert restored.config["use_amp"] is True
+    assert restored.config["amp_dtype"] == "float16"
+
+    window_config = {"window_size": 16, "pad_windows": True}
+    overridden = WeightSpacePipeline.from_pretrained(
+        tmp_path, window_config=window_config, use_amp=False, amp_dtype="bfloat16"
+    )
+    assert overridden.config["window_config"] == window_config
+    assert overridden.config["use_amp"] is False
+    assert overridden.config["amp_dtype"] == "bfloat16"
+
+
+@pytest.mark.parametrize("location", ["local", "hub", "hub_offline"])
+def test_pipeline_load_legacy_defaults(tmp_path, monkeypatch, location: str) -> None:
+    source = pipeline()
+    source.save_pretrained(tmp_path)
+    (tmp_path / "pipeline_config.json").unlink(missing_ok=True)
+
+    if location == "local":
+        loaded = WeightSpacePipeline.from_pretrained(tmp_path)
+    else:
+        def download(repo_id, filename, **kwargs):
+            if filename == "pipeline_config.json":
+                if kwargs["local_files_only"]:
+                    raise LocalEntryNotFoundError("Pipeline config is not cached")
+                raise EntryNotFoundError("Repository has no pipeline config")
+            return str(tmp_path / filename)
+
+        monkeypatch.setattr("theta.pipeline_weight_space.hf_hub_download", download)
+        monkeypatch.setattr(
+            ThetaModel,
+            "from_pretrained",
+            classmethod(lambda cls, repo_id, **kwargs: source.model),
+        )
+        loaded = WeightSpacePipeline.from_pretrained(
+            "weightspacelabs/test", local_files_only=location == "hub_offline"
+        )
+
+    for name, value in PIPELINE_CONFIG.items():
+        assert loaded.config[name] == value
+    assert loaded.config["use_amp"] is False
+    assert loaded.config["amp_dtype"] == "bfloat16"
 
 
 class Signals(TypedDict):

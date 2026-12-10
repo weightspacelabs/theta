@@ -10,7 +10,7 @@ import torch
 from diffusers.pipelines.pipeline_utils import DiffusionPipeline
 from diffusers.utils import BaseOutput
 from huggingface_hub import hf_hub_download
-from huggingface_hub.utils import EntryNotFoundError
+from huggingface_hub.utils import EntryNotFoundError, LocalEntryNotFoundError
 
 from .lape import LAPE_CONFIG, LAPE_GUIDANCE, LAPEResolver, LAPEStore
 from .modeling import ThetaModel
@@ -22,6 +22,12 @@ PIPELINE_CONFIG = {
     "tokenizer_config": {},
     "window_config": {"window_size": 2048, "pad_windows": True},
     "signal_dims": {"description": 512, "lape": 512},
+}
+_PIPELINE_CONFIG_FILE = "pipeline_config.json"
+_PIPELINE_CONFIG_DEFAULTS = {
+    **PIPELINE_CONFIG,
+    "use_amp": False,
+    "amp_dtype": "bfloat16",
 }
 
 
@@ -70,8 +76,6 @@ class WeightSpacePipeline(DiffusionPipeline):
     ) -> "WeightSpacePipeline":
         local_directory = Path(pretrained_model_name_or_path)
         is_local = local_directory.is_dir()
-        use_amp = kwargs.pop("use_amp", False)
-        amp_dtype = kwargs.pop("amp_dtype", "bfloat16")
 
         def resolve_file(filename: str) -> Path:
             if is_local:
@@ -90,6 +94,15 @@ class WeightSpacePipeline(DiffusionPipeline):
 
         preprocessing = resolve_file("preprocessing/lape_config.json").parent
         lape_config = json.loads((preprocessing / "lape_config.json").read_text())
+        try:
+            config_path = resolve_file(_PIPELINE_CONFIG_FILE)
+            saved_config = json.loads(config_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, EntryNotFoundError, LocalEntryNotFoundError):
+            saved_config = {}
+        pipeline_config = {
+            name: kwargs.pop(name, saved_config.get(name, default))
+            for name, default in _PIPELINE_CONFIG_DEFAULTS.items()
+        }
         if not is_local and not (preprocessing / "lape_index.json").is_file():
             try:
                 resolve_file("preprocessing/lape_index.json")
@@ -109,9 +122,7 @@ class WeightSpacePipeline(DiffusionPipeline):
             model=model,
             lape_config=lape_config,
             lape_store=store,
-            **PIPELINE_CONFIG,
-            use_amp=use_amp,
-            amp_dtype=amp_dtype,
+            **pipeline_config,
         )
 
     @torch.inference_mode()
@@ -209,6 +220,10 @@ class WeightSpacePipeline(DiffusionPipeline):
         )
         if self.lape_resolver.store is not None:
             self.lape_resolver.store.save_pretrained(preprocessing)
+        pipeline_config = {name: self.config[name] for name in _PIPELINE_CONFIG_DEFAULTS}
+        (directory / _PIPELINE_CONFIG_FILE).write_text(
+            json.dumps(pipeline_config, indent=2) + "\n", encoding="utf-8"
+        )
 
     def prepare_state(
         self,
