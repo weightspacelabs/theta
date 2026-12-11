@@ -4,6 +4,8 @@ from typing import TypedDict
 
 import pytest
 import torch
+from huggingface_hub.utils import EntryNotFoundError, LocalEntryNotFoundError
+from safetensors.torch import save_file
 from torch import nn
 from transformers import AutoConfig, AutoModel
 
@@ -183,6 +185,24 @@ def test_model_hub_load_requests_root_config(monkeypatch) -> None:
     assert requested == [("weightspacelabs/test", "config.json")]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [EntryNotFoundError("missing"), LocalEntryNotFoundError("not cached")],
+)
+def test_model_hub_load_ignores_missing_root_config(monkeypatch, error) -> None:
+    expected = object()
+
+    def download(repo_id, filename, **kwargs):
+        raise error
+
+    monkeypatch.setattr("theta.modeling.hf_hub_download", download)
+    monkeypatch.setattr(
+        "transformers.PreTrainedModel.from_pretrained",
+        classmethod(lambda cls, *args, **kwargs: expected),
+    )
+    assert ThetaModel.from_pretrained("weightspacelabs/test") is expected
+
+
 def test_hub_load(tmp_path, monkeypatch) -> None:
     source = pipeline()
     source.save_pretrained(tmp_path)
@@ -220,6 +240,66 @@ def test_hub_load(tmp_path, monkeypatch) -> None:
     assert not loaded.model.training
     for key in expected:
         torch.testing.assert_close(expected[key], actual[key])
+
+
+def test_hub_load_recovers_missing_lape_embeddings(tmp_path, monkeypatch) -> None:
+    source = pipeline()
+    source.save_pretrained(tmp_path)
+    preprocessing = tmp_path / "preprocessing"
+    (preprocessing / "lape_index.json").write_text(json.dumps(["name: w, shape: (1,)"]))
+    requested = []
+
+    def download(repo_id, filename, **kwargs):
+        requested.append(filename)
+        path = tmp_path / filename
+        if filename == "preprocessing/lape.safetensors":
+            save_file({"embeddings": torch.zeros(1, 512).half()}, path)
+        return str(path)
+
+    monkeypatch.setattr("theta.pipeline_weight_space.hf_hub_download", download)
+    monkeypatch.setattr(
+        ThetaModel,
+        "from_pretrained",
+        classmethod(lambda cls, repo_id, **kwargs: source.model),
+    )
+    loaded = WeightSpacePipeline.from_pretrained("weightspacelabs/test")
+    assert requested == [
+        "preprocessing/lape_config.json",
+        "preprocessing/lape.safetensors",
+    ]
+    assert loaded.lape_resolver.store is not None
+
+
+def test_hub_load_force_download_refreshes_lape_store(tmp_path, monkeypatch) -> None:
+    source = pipeline()
+    source.save_pretrained(tmp_path)
+    preprocessing = tmp_path / "preprocessing"
+    (preprocessing / "lape_index.json").write_text(json.dumps(["name: w, shape: (1,)"]))
+    save_file(
+        {"embeddings": torch.zeros(1, 512).half()}, preprocessing / "lape.safetensors"
+    )
+    requested: list[tuple[str, bool]] = []
+
+    def download(repo_id, filename, **kwargs):
+        requested.append((filename, kwargs.get("force_download", False)))
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr("theta.pipeline_weight_space.hf_hub_download", download)
+    monkeypatch.setattr(
+        ThetaModel,
+        "from_pretrained",
+        classmethod(lambda cls, repo_id, **kwargs: source.model),
+    )
+    WeightSpacePipeline.from_pretrained("weightspacelabs/test")
+    assert requested == [("preprocessing/lape_config.json", False)]
+
+    requested.clear()
+    WeightSpacePipeline.from_pretrained("weightspacelabs/test", force_download=True)
+    assert requested == [
+        ("preprocessing/lape_config.json", True),
+        ("preprocessing/lape_index.json", True),
+        ("preprocessing/lape.safetensors", True),
+    ]
 
 
 def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:

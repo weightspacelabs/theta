@@ -5,6 +5,7 @@ from typing import Any
 
 import torch
 from huggingface_hub import hf_hub_download
+from huggingface_hub.utils import EntryNotFoundError
 
 with warnings.catch_warnings():
     # Transformers imports kernels, whose Rust classes warn on Python 3.15.
@@ -54,15 +55,18 @@ class ThetaModel(PreTrainedModel):
                 "for a standalone model directory, pass subfolder=''."
             )
         if not path.is_dir() and kwargs["subfolder"]:
-            hf_hub_download(
-                repo_id=str(pretrained_model_name_or_path),
-                filename="config.json",
-                revision=kwargs.get("revision"),
-                cache_dir=kwargs.get("cache_dir"),
-                force_download=kwargs.get("force_download", False),
-                local_files_only=kwargs.get("local_files_only", False),
-                token=kwargs.get("token"),
-            )
+            try:
+                hf_hub_download(
+                    repo_id=str(pretrained_model_name_or_path),
+                    filename="config.json",
+                    revision=kwargs.get("revision"),
+                    cache_dir=kwargs.get("cache_dir"),
+                    force_download=kwargs.get("force_download", False),
+                    local_files_only=kwargs.get("local_files_only", False),
+                    token=kwargs.get("token"),
+                )
+            except EntryNotFoundError:
+                pass
         return super().from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
 
     def _init_weights(self, module: torch.nn.Module) -> None:

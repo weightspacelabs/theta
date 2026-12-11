@@ -90,16 +90,20 @@ class WeightSpacePipeline(DiffusionPipeline):
 
         preprocessing = resolve_file("preprocessing/lape_config.json").parent
         lape_config = json.loads((preprocessing / "lape_config.json").read_text())
-        if not is_local and not (preprocessing / "lape_index.json").is_file():
+        index_path = preprocessing / "lape_index.json"
+        embeddings_path = preprocessing / "lape.safetensors"
+        force_download = bool(kwargs.get("force_download", False))
+        if not is_local:
             try:
-                resolve_file("preprocessing/lape_index.json")
-                resolve_file("preprocessing/lape.safetensors")
+                if force_download or not index_path.is_file():
+                    resolve_file("preprocessing/lape_index.json")
+                if force_download or not embeddings_path.is_file():
+                    resolve_file("preprocessing/lape.safetensors")
             except EntryNotFoundError:
                 pass
         store = (
             LAPEStore(preprocessing)
-            if (preprocessing / "lape_index.json").is_file()
-            and (preprocessing / "lape.safetensors").is_file()
+            if index_path.is_file() and embeddings_path.is_file()
             else None
         )
         model = ThetaModel.from_pretrained(
