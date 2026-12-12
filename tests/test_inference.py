@@ -108,6 +108,63 @@ def test_model_decode_accepts_batched_positions() -> None:
     assert torch.any(latents.grad != 0)
 
 
+def test_model_decode_output_device_preserves_device_and_gradients() -> None:
+    target_device = torch.device(
+        "cuda"
+        if torch.cuda.is_available()
+        else "mps"
+        if torch.backends.mps.is_available()
+        else "cpu"
+    )
+    pipe = pipeline()
+    pipe.model.to(target_device)
+    pipe.model.requires_grad_(False)
+    input_model, signals = model_and_signals(1)
+    encoded = pipe.encode(input_model, signals["lape"])
+    window = pipe.prepare_state(encoded.state_dict, signals["lape"])[0]
+
+    latent = encoded.latents[0].clone().to(target_device).requires_grad_(True)
+    pos = window.pos.to(target_device)
+    sigs = {
+        name: value.unsqueeze(0).to(target_device)
+        for name, value in window.signals.items()
+    }
+
+    decoded_cpu = pipe.model.decode(latent.unsqueeze(0), pos, signals=sigs)
+    assert decoded_cpu.device.type == "cpu"
+
+    decoded_device = pipe.model.decode(
+        latent.unsqueeze(0), pos, signals=sigs, output_device=None
+    )
+    assert decoded_device.device.type == target_device.type
+    torch.testing.assert_close(decoded_device.cpu(), decoded_cpu)
+
+    decoded_device.square().mean().backward()
+    assert latent.grad is not None
+    assert latent.grad.device.type == target_device.type
+    assert torch.isfinite(latent.grad).all()
+    assert torch.any(latent.grad != 0)
+
+
+def test_model_decode_explicit_output_device() -> None:
+    pipe = pipeline()
+    pipe.model.requires_grad_(False)
+    input_model, signals = model_and_signals(1)
+    encoded = pipe.encode(input_model, signals["lape"])
+    window = pipe.prepare_state(encoded.state_dict, signals["lape"])[0]
+    sigs = {name: value.unsqueeze(0) for name, value in window.signals.items()}
+
+    expected = pipe.model.decode(encoded.latents[0].unsqueeze(0), window.pos, signals=sigs)
+    actual = pipe.model.decode(
+        encoded.latents[0].unsqueeze(0),
+        window.pos,
+        signals=sigs,
+        output_device=torch.device("cpu"),
+    )
+    assert actual.device.type == "cpu"
+    torch.testing.assert_close(actual, expected)
+
+
 def test_model_defaults_to_model_subfolder(tmp_path) -> None:
     ThetaModel(config()).save_pretrained(tmp_path / "model")
     (tmp_path / "model" / "config.json").write_text(

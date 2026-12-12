@@ -156,7 +156,13 @@ class ThetaAutoEncoder(nn.Module):
         positions: torch.Tensor,
         batch_size: int = 32,
         signals: dict[str, torch.Tensor] | None = None,
+        output_device: torch.device | str | None = "cpu",
     ) -> torch.Tensor:
+        """Decode latent windows in batches, keeping tensors on ``output_device``.
+
+        Defaults to ``"cpu"`` for backward compatibility; pass ``output_device=None``
+        to keep decoded chunks on the model's device (e.g., during GPU refinement).
+        """
         device = next(self.parameters()).device
         dtype = self.decoder.output_layer.weight.dtype
         decoded = []
@@ -176,9 +182,10 @@ class ThetaAutoEncoder(nn.Module):
                 else None
             )
             prepared = self._prepare_signals(selected, "decoder", batch.shape[0])
-            decoded.append(
-                self.decoder(batch, pos, self._conditions("decoder", prepared)).cpu()
-            )
+            chunk = self.decoder(batch, pos, self._conditions("decoder", prepared))
+            if output_device is not None:
+                chunk = chunk.to(output_device)
+            decoded.append(chunk)
         return torch.cat(decoded)
 
     def _signal_names(self, location: str) -> set[str]:
