@@ -1,6 +1,7 @@
 from transformers import AutoConfig, AutoModel
 
 from .configuration import ThetaConfig
+from .interpolation import interpolate_latents
 from .lape import LAPEStore
 from .modeling import ThetaModel
 from .pipeline_weight_space import (
@@ -19,4 +20,5 @@ __all__ = [
     "ThetaConfig",
     "ThetaModel",
     "WeightSpacePipeline",
+    "interpolate_latents",
 ]
