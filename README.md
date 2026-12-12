@@ -160,7 +160,7 @@ pipeline.save_pretrained("theta-pipeline")
 pipeline = WeightSpacePipeline.from_pretrained("theta-pipeline").to("cuda")
 ```
 
-Local loading reads the model and bundled LAPE store directly from the saved directory without contacting the Hub.
+Local loading reads the model and bundled LAPE store directly from the saved directory without contacting the Hub. Saved pipeline settings, including window size and mixed precision, are restored automatically. Settings explicitly passed to `from_pretrained` take precedence, and older checkpoints without pipeline settings use the defaults.
 
 ### Load the core model with Transformers
 
