@@ -156,20 +156,45 @@ class ThetaTokenizer:
         mask: torch.Tensor,
         structure: torch.Tensor,
     ) -> list[torch.Tensor]:
-        layer = structure[:, 1]
+        if structure.shape[0] == 0:
+            return []
+        layer = structure[:, 1].to(dtype=torch.long)
+        n_layers = int(layer.max().item()) + 1
+        is_monotone_layer = (
+            bool((layer[1:] >= layer[:-1]).all().item())
+            if layer.numel() > 1
+            else True
+        )
+        if is_monotone_layer:
+            counts = [int(c) for c in torch.bincount(layer, minlength=n_layers).tolist()]
+            tok_splits = torch.split(tokens_input, counts, dim=0)
+            mask_splits = torch.split(mask, counts, dim=0)
+            struct_splits = torch.split(structure, counts, dim=0)
+        else:
+            perm = torch.argsort(layer, stable=True)
+            layer_sorted = layer[perm]
+            counts = [
+                int(c) for c in torch.bincount(layer_sorted, minlength=n_layers).tolist()
+            ]
+            tok_splits = torch.split(tokens_input[perm], counts, dim=0)
+            mask_splits = torch.split(mask[perm], counts, dim=0)
+            struct_splits = torch.split(structure[perm], counts, dim=0)
         return [
-            self._unslice_layer(
-                tokens_input[layer == layer_idx],
-                mask[layer == layer_idx],
-                structure[layer == layer_idx],
+            self._unslice_layer(tok_l, mask_l, st_l)
+            for tok_l, mask_l, st_l in zip(
+                tok_splits, mask_splits, struct_splits, strict=True
             )
-            for layer_idx in range(int(layer.max().item()) + 1)
         ]
 
     @staticmethod
     def _unslice_layer(
         tokens: torch.Tensor, mask: torch.Tensor, structure: torch.Tensor
     ) -> torch.Tensor:
+        if structure.shape[0] <= 1:
+            return tokens.flatten()[mask.flatten()]
+        global_idx = structure[:, 0]
+        if bool((global_idx[1:] > global_idx[:-1]).all().item()):
+            return tokens.flatten()[mask.flatten()]
         # Stable sorts, last key first, restore lexicographic structural token order.
         order = torch.arange(structure.shape[0], device=structure.device)
         for column in reversed(range(structure.shape[1])):

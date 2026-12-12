@@ -181,7 +181,7 @@ The [`notebooks/`](notebooks/) directory contains runnable experiments from the 
 - [Train.ipynb](notebooks/train.ipynb) for `5.4 Latent optimization` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/weightspacelabs/theta/blob/main/notebooks/train.ipynb)
 
 
-## Evaluation model zoss
+## Evaluation model zoos
 
 We release our evaluation model zoos on [Hugging Face](https://huggingface.co/collections/weightspacelabs/eval-model-zoos), 
 so that every result can be reproduced.

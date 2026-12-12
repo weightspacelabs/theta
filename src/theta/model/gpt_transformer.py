@@ -39,7 +39,10 @@ class GPTTransformer(nn.Module):
             x = block(x, condition)
         if condition is None:
             return self.ln_f(x)
-        assert self.final_adaln is not None
+        if self.final_adaln is None:
+            raise ValueError(
+                "Received conditioning input on an unconditioned GPTTransformer."
+            )
         shift, scale = self.final_adaln(condition)
         return self.ln_f(x) * (1 + scale) + shift
 
@@ -78,7 +81,8 @@ class Block(nn.Module):
             x = x + self.attn(self.ln_1(x))
             return x + self.mlp(self.ln_2(x))
 
-        assert self.adaln is not None
+        if self.adaln is None:
+            raise ValueError("Received conditioning input on an unconditioned Block.")
         shift_1, scale_1, gate_1, shift_2, scale_2, gate_2 = self.adaln(condition)
         h = self.ln_1(x) * (1 + scale_1) + shift_1
         x = x + gate_1 * self.attn(h)
@@ -108,9 +112,10 @@ class SelfAttention(nn.Module):
 
     def __init__(self, d_model: int, n_head: int):
         super().__init__()
-        assert d_model % n_head == 0, (
-            f"Embedding dimension {d_model} not divisible by number of heads {n_head}."
-        )
+        if d_model % n_head != 0:
+            raise ValueError(
+                f"Embedding dimension {d_model} not divisible by number of heads {n_head}."
+            )
         self.c_attn = nn.Linear(d_model, 3 * d_model, bias=False)
         self.c_proj = nn.Linear(d_model, d_model, bias=False)
         hs = d_model // n_head

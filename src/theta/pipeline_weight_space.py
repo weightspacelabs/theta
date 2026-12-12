@@ -153,7 +153,16 @@ class WeightSpacePipeline(DiffusionPipeline):
         state_dict = {
             key: tensor.detach().cpu() for key, tensor in encoded.state_dict.items()
         }
+        if not encoded.latents:
+            raise ValueError("EncodedModel.latents must not be empty")
         windows = self.prepare_state(state_dict, lape, description)
+        if not windows:
+            raise ValueError("Prepared state dict produced no windows to decode")
+        if len(encoded.latents) != len(windows):
+            raise ValueError(
+                f"Expected {len(windows)} latent windows to match reference state dict, "
+                f"got {len(encoded.latents)}"
+            )
         device = next(self.model.parameters()).device
         with torch.autocast(
             device.type,

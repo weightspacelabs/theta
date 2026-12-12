@@ -183,10 +183,18 @@ class ThetaAutoEncoder(nn.Module):
 
     def _signal_names(self, location: str) -> set[str]:
         location_modules = self.signal_modules[location]
-        assert isinstance(location_modules, nn.ModuleDict)
+        if not isinstance(location_modules, nn.ModuleDict):
+            raise TypeError(
+                f"Expected ModuleDict for signal location {location!r}, "
+                f"got {type(location_modules).__name__}"
+            )
         names: set[str] = set()
-        for targets in location_modules.values():
-            assert isinstance(targets, nn.ModuleDict)
+        for target, targets in location_modules.items():
+            if not isinstance(targets, nn.ModuleDict):
+                raise TypeError(
+                    f"Expected ModuleDict for signal target {target!r}, "
+                    f"got {type(targets).__name__}"
+                )
             names.update(targets)
         return names
 
@@ -212,14 +220,26 @@ class ThetaAutoEncoder(nn.Module):
         signals: dict[str, torch.Tensor],
     ) -> dict[str, list[torch.Tensor]]:
         targets = self.signal_modules[location]
-        assert isinstance(targets, nn.ModuleDict)
+        if not isinstance(targets, nn.ModuleDict):
+            raise TypeError(
+                f"Expected ModuleDict for signal location {location!r}, "
+                f"got {type(targets).__name__}"
+            )
         dtype = self.decoder.output_layer.weight.dtype
         conditions: dict[str, list[torch.Tensor]] = {}
         for target, modules in targets.items():
-            assert isinstance(modules, nn.ModuleDict)
+            if not isinstance(modules, nn.ModuleDict):
+                raise TypeError(
+                    f"Expected ModuleDict for signal target {target!r}, "
+                    f"got {type(modules).__name__}"
+                )
             conditions[target] = []
             for name, module in modules.items():
-                assert isinstance(module, nn.Module)
+                if not isinstance(module, nn.Module):
+                    raise TypeError(
+                        f"Expected nn.Module for signal {name!r}, "
+                        f"got {type(module).__name__}"
+                    )
                 signal = signals[name]
                 if signal.ndim == 2:
                     signal = signal.unsqueeze(1)
