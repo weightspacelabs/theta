@@ -186,10 +186,6 @@ def test_model_hub_load_requests_root_config(monkeypatch) -> None:
 def test_hub_load(tmp_path, monkeypatch) -> None:
     source = pipeline()
     source.save_pretrained(tmp_path)
-    monkeypatch.setattr(
-        "theta.pipeline_weight_space.PIPELINE_CONFIG",
-        {name: source.config[name] for name in PIPELINE_CONFIG},
-    )
 
     def download(repo_id, filename, **kwargs):
         assert repo_id == "weightspacelabs/test"
@@ -225,10 +221,6 @@ def test_hub_load(tmp_path, monkeypatch) -> None:
 def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:
     source = pipeline()
     source.save_pretrained(tmp_path)
-    monkeypatch.setattr(
-        "theta.pipeline_weight_space.PIPELINE_CONFIG",
-        {name: source.config[name] for name in PIPELINE_CONFIG},
-    )
 
     def unexpected_download(*args, **kwargs):
         raise AssertionError("local loading must not download files")
@@ -252,6 +244,31 @@ def test_pipeline_local_roundtrip(tmp_path, monkeypatch) -> None:
     ).state_dict
     for key in expected:
         torch.testing.assert_close(expected[key], actual[key])
+
+
+def test_pipeline_config_explicit_arguments_win_and_missing_file_defaults(
+    tmp_path, monkeypatch
+) -> None:
+    source = pipeline()
+    source.save_pretrained(tmp_path)
+    monkeypatch.setattr(
+        ThetaModel,
+        "from_pretrained",
+        classmethod(lambda cls, repo_id, **kwargs: source.model),
+    )
+    loaded = WeightSpacePipeline.from_pretrained(
+        tmp_path,
+        window_config={"window_size": 16, "pad_windows": True},
+        use_amp=True,
+    )
+    assert loaded.config["window_config"] == {"window_size": 16, "pad_windows": True}
+    assert loaded.config["use_amp"]
+
+    (tmp_path / "pipeline_config.json").unlink()
+    older = WeightSpacePipeline.from_pretrained(tmp_path)
+    assert older.config["window_config"] == PIPELINE_CONFIG["window_config"]
+    assert not older.config["use_amp"]
+    assert older.config["amp_dtype"] == "bfloat16"
 
 
 class Signals(TypedDict):

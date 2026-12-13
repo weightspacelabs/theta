@@ -70,8 +70,11 @@ class WeightSpacePipeline(DiffusionPipeline):
     ) -> "WeightSpacePipeline":
         local_directory = Path(pretrained_model_name_or_path)
         is_local = local_directory.is_dir()
-        use_amp = kwargs.pop("use_amp", False)
-        amp_dtype = kwargs.pop("amp_dtype", "bfloat16")
+        use_amp = kwargs.pop("use_amp", None)
+        amp_dtype = kwargs.pop("amp_dtype", None)
+        explicit = {
+            name: kwargs.pop(name) for name in PIPELINE_CONFIG if name in kwargs
+        }
 
         def resolve_file(filename: str) -> Path:
             if is_local:
@@ -102,6 +105,18 @@ class WeightSpacePipeline(DiffusionPipeline):
             and (preprocessing / "lape.safetensors").is_file()
             else None
         )
+        saved = {}
+        try:
+            saved_path = resolve_file("pipeline_config.json")
+        except EntryNotFoundError:
+            saved_path = None
+        if saved_path is not None and saved_path.is_file():
+            persisted = json.loads(saved_path.read_text())
+            saved = {
+                name: persisted[name]
+                for name in (*PIPELINE_CONFIG, "use_amp", "amp_dtype")
+                if name in persisted
+            }
         model = ThetaModel.from_pretrained(
             pretrained_model_name_or_path, **kwargs
         ).eval()
@@ -109,9 +124,14 @@ class WeightSpacePipeline(DiffusionPipeline):
             model=model,
             lape_config=lape_config,
             lape_store=store,
-            **PIPELINE_CONFIG,
-            use_amp=use_amp,
-            amp_dtype=amp_dtype,
+            **{
+                name: explicit.get(name, saved.get(name, PIPELINE_CONFIG[name]))
+                for name in PIPELINE_CONFIG
+            },
+            use_amp=use_amp if use_amp is not None else saved.get("use_amp", False),
+            amp_dtype=amp_dtype
+            if amp_dtype is not None
+            else saved.get("amp_dtype", "bfloat16"),
         )
 
     @torch.inference_mode()
@@ -206,6 +226,13 @@ class WeightSpacePipeline(DiffusionPipeline):
         preprocessing.mkdir(exist_ok=True)
         (preprocessing / "lape_config.json").write_text(
             json.dumps(self.config["lape_config"], indent=2) + "\n"
+        )
+        persisted = {}
+        for name in (*PIPELINE_CONFIG, "use_amp", "amp_dtype"):
+            value = self.config[name]
+            persisted[name] = dict(value) if isinstance(value, dict) else value
+        (directory / "pipeline_config.json").write_text(
+            json.dumps(persisted, indent=2) + "\n"
         )
         if self.lape_resolver.store is not None:
             self.lape_resolver.store.save_pretrained(preprocessing)
