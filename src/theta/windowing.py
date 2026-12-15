@@ -33,14 +33,22 @@ def make_windows(
                     [
                         window.tokens,
                         torch.zeros(
-                            pad, tokenizer.tokensize, dtype=window.tokens.dtype
+                            pad,
+                            tokenizer.tokensize,
+                            dtype=window.tokens.dtype,
+                            device=window.tokens.device,
                         ),
                     ]
                 ),
                 mask=torch.cat(
                     [
                         window.mask,
-                        torch.zeros(pad, tokenizer.tokensize, dtype=torch.bool),
+                        torch.zeros(
+                            pad,
+                            tokenizer.tokensize,
+                            dtype=torch.bool,
+                            device=window.mask.device,
+                        ),
                     ]
                 ),
                 pos=torch.cat(
